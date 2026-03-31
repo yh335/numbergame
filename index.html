@@ -1,0 +1,381 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>타코야키 사칙연산 게임</title>
+    
+    <!-- Tailwind CSS (스타일 적용을 위해 필수) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- React & ReactDOM (리액트 실행을 위해 필수) -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+    
+    <!-- Babel (브라우저가 JSX 문법을 이해하도록 변환해주는 도구) -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body class="bg-orange-50 m-0 p-0 overflow-hidden">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect } = React;
+
+        // 일본어 숫자 변환 함수 (1~100)
+        const toHiragana = (num) => {
+          const units = ['', 'いち', 'に', 'さん', 'よん', 'ご', 'ろく', 'なな', 'はち', 'きゅう'];
+          if (num === 0) return 'ぜろ';
+          if (num === 10) return 'じゅう';
+          if (num < 10) return units[num];
+          
+          const tens = Math.floor(num / 10);
+          const ones = num % 10;
+          
+          let res = '';
+          if (tens === 1) res = 'じゅう';
+          else res = units[tens] + 'じゅう';
+          
+          res += units[ones];
+          return res;
+        };
+
+        // 배열 셔플 함수
+        const shuffle = (array) => {
+          return array.sort(() => Math.random() - 0.5);
+        };
+
+        // 타코야키 SVG 컴포넌트
+        const Takoyaki = ({ className }) => (
+          <svg viewBox="0 0 100 100" className={`drop-shadow-md ${className}`} xmlns="http://www.w3.org/2000/svg">
+            <circle cx="50" cy="50" r="45" fill="#B85D19" />
+            <circle cx="55" cy="45" r="45" fill="#CC661A" />
+            {/* 마요네즈 */}
+            <path d="M 15 50 Q 30 20 45 50 T 70 40 T 85 60" stroke="#FFFDD0" strokeWidth="5" fill="transparent" strokeLinecap="round"/>
+            <path d="M 25 70 Q 40 40 55 70 T 75 55 T 90 75" stroke="#FFFDD0" strokeWidth="4" fill="transparent" strokeLinecap="round"/>
+            {/* 파래가루 */}
+            <circle cx="35" cy="40" r="3" fill="#4A5D23" />
+            <circle cx="65" cy="35" r="2.5" fill="#4A5D23" />
+            <circle cx="50" cy="65" r="3.5" fill="#4A5D23" />
+            <circle cx="75" cy="65" r="2" fill="#4A5D23" />
+            <circle cx="25" cy="55" r="2.5" fill="#4A5D23" />
+          </svg>
+        );
+
+        function App() {
+          const [gameState, setGameState] = useState('intro'); // intro, playing, result
+          const [stage, setStage] = useState(1);
+          const maxStages = 15;
+          
+          const [myTakoyaki, setMyTakoyaki] = useState(0);
+          const [friendTakoyaki, setFriendTakoyaki] = useState(0);
+          
+          const [question, setQuestion] = useState(null);
+          const [feedback, setFeedback] = useState(null); // 'correct', 'wrong'
+
+          // 문제 생성 로직
+          const generateQuestion = () => {
+            const type = Math.random() > 0.5 ? 'A' : 'B';
+            const ops = [
+              { sign: '+', name: 'たす', calc: (a, b) => a + b },
+              { sign: '-', name: 'ひく', calc: (a, b) => a - b },
+              { sign: '×', name: 'かける', calc: (a, b) => a * b },
+              { sign: '÷', name: 'わる', calc: (a, b) => a / b }
+            ];
+            
+            // 연산자 랜덤 선택
+            const op = ops[Math.floor(Math.random() * ops.length)];
+            let a, b, answer;
+
+            if (op.sign === '÷') {
+              b = Math.floor(Math.random() * 9) + 1; // 1~9
+              answer = Math.floor(Math.random() * 9) + 1; // 1~9
+              a = b * answer;
+            } else if (op.sign === '-') {
+              a = Math.floor(Math.random() * 20) + 1;
+              b = Math.floor(Math.random() * a) + 1; // a >= b 보장
+              answer = a - b;
+            } else if (op.sign === '×') {
+              a = Math.floor(Math.random() * 9) + 1;
+              b = Math.floor(Math.random() * 9) + 1;
+              answer = a * b;
+            } else { // +
+              a = Math.floor(Math.random() * 20) + 1;
+              b = Math.floor(Math.random() * 20) + 1;
+              answer = a + b;
+            }
+
+            if (type === 'A') {
+              // 유형 A: 기호/일본어 맞히기 (3 ? 2 = 6)
+              const qText = `${a} ( ? ) ${b} = ${answer}`;
+              const options = shuffle(['たす', 'ひく', 'かける', 'わる']);
+              return { type: 'A', text: qText, answer: op.name, options, rawOp: op.name };
+            } else {
+              // 유형 B: 일본어 듣고 숫자 맞히기 (さん かける に は？)
+              let options = [answer];
+              while (options.length < 4) {
+                // 정답과 비슷하게 오답 생성
+                const wrong = answer + (Math.floor(Math.random() * 10) - 4);
+                if (wrong >= 0 && !options.includes(wrong)) {
+                  options.push(wrong);
+                }
+              }
+              return { 
+                type: 'B', 
+                aText: toHiragana(a),
+                opText: op.name,
+                bText: toHiragana(b),
+                answer: answer, 
+                options: shuffle(options) 
+              };
+            }
+          };
+
+          const startGame = () => {
+            setMyTakoyaki(0);
+            setFriendTakoyaki(0);
+            setStage(1);
+            setQuestion(generateQuestion());
+            setGameState('playing');
+          };
+
+          const handleAnswer = (selected) => {
+            if (feedback) return; // 이미 선택한 경우 무시
+
+            const isCorrect = selected === question.answer;
+            setFeedback(isCorrect ? 'correct' : 'wrong');
+
+            if (isCorrect) {
+              setMyTakoyaki(prev => prev + 1);
+            } else {
+              setFriendTakoyaki(prev => prev + 1);
+            }
+
+            setTimeout(() => {
+              if (stage >= maxStages) {
+                setGameState('result');
+              } else {
+                setStage(prev => prev + 1);
+                setQuestion(generateQuestion());
+              }
+              setFeedback(null);
+            }, 1200); // 1.2초 후 다음 스테이지
+          };
+
+          return (
+            <div className="w-full h-screen bg-orange-50 flex flex-col items-center justify-between mx-auto sm:max-w-md shadow-2xl overflow-hidden font-sans relative">
+              
+              {/* 1. 시작 화면 */}
+              {gameState === 'intro' && (
+                <div className="flex-1 w-full flex flex-col items-center justify-center p-6 space-y-8 animate-fade-in">
+                  <div className="text-center space-y-4">
+                    <h1 className="text-4xl font-black text-orange-800 break-keep drop-shadow-sm">
+                      타코야키<br/>사칙연산 배틀!
+                    </h1>
+                    <p className="text-orange-600 text-sm font-medium">
+                      정답을 맞혀서 친구보다<br/>더 많은 타코야키를 먹어보세요!
+                    </p>
+                  </div>
+                  
+                  <div className="relative w-40 h-40">
+                    <Takoyaki className="absolute w-24 h-24 top-0 left-0" />
+                    <Takoyaki className="absolute w-24 h-24 bottom-0 right-0" />
+                    <Takoyaki className="absolute w-24 h-24 top-10 right-4 z-10 scale-110" />
+                  </div>
+
+                  <button 
+                    onClick={startGame}
+                    className="w-full py-4 bg-orange-600 text-white rounded-2xl font-bold text-xl shadow-[0_6px_0_#9a3412] active:shadow-none active:translate-y-[6px] transition-all"
+                  >
+                    게임 시작하기
+                  </button>
+                </div>
+              )}
+
+              {/* 2. 게임 화면 */}
+              {gameState === 'playing' && question && (
+                <div className="flex-1 w-full flex flex-col h-full">
+                  {/* 상단 진행도 */}
+                  <div className="w-full p-4 bg-white/50 backdrop-blur flex justify-between items-center shadow-sm">
+                    <span className="font-bold text-orange-800">스테이지 {stage}/{maxStages}</span>
+                    <div className="w-1/2 bg-orange-200 h-3 rounded-full overflow-hidden">
+                      <div 
+                        className="bg-orange-500 h-full transition-all duration-300" 
+                        style={{ width: `${(stage / maxStages) * 100}%` }}
+                      />
+                    </div>
+                  </div>
+
+                  {/* 중앙 접시 영역 */}
+                  <div className="flex-1 flex flex-col justify-around p-4 relative">
+                    
+                    {/* 친구 영역 */}
+                    <div className="flex justify-between items-start bg-blue-50/80 p-3 rounded-2xl border-2 border-blue-200">
+                      <div className="flex flex-col items-center w-16">
+                        <div className="text-3xl">😯</div>
+                        <span className="text-xs font-bold text-blue-700 mt-1">친구</span>
+                        <span className="font-bold text-blue-800">{friendTakoyaki}개</span>
+                      </div>
+                      <div className="flex-1 flex flex-wrap-reverse gap-1 justify-end items-end h-16">
+                        {Array.from({ length: friendTakoyaki }).map((_, i) => (
+                          <Takoyaki key={i} className="w-6 h-6 animate-bounce" />
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* 남은 타코야키 접시 */}
+                    <div className="relative w-full h-24 flex justify-center items-center">
+                      <div className="absolute w-32 h-16 bg-orange-200 rounded-[50%] border-4 border-orange-300 shadow-inner" />
+                      <div className="absolute flex flex-wrap justify-center items-center w-28 h-12 gap-[-10px]">
+                        {Array.from({ length: maxStages - stage + 1 }).map((_, i) => (
+                          <Takoyaki key={i} className="w-5 h-5 -ml-2 -mt-2" />
+                        ))}
+                      </div>
+                    </div>
+
+                    {/* 내 영역 */}
+                    <div className="flex justify-between items-end bg-orange-100 p-3 rounded-2xl border-2 border-orange-300">
+                      <div className="flex-1 flex flex-wrap gap-1 justify-start items-start h-16">
+                        {Array.from({ length: myTakoyaki }).map((_, i) => (
+                          <Takoyaki key={i} className="w-6 h-6 animate-bounce" />
+                        ))}
+                      </div>
+                      <div className="flex flex-col items-center w-16">
+                        <div className="text-3xl">😋</div>
+                        <span className="text-xs font-bold text-orange-700 mt-1">나</span>
+                        <span className="font-bold text-orange-800">{myTakoyaki}개</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* 문제 영역 */}
+                  <div className="w-full bg-white rounded-t-3xl shadow-[0_-10px_30px_rgba(0,0,0,0.1)] p-6 pb-8">
+                    <div className="text-center mb-6 overflow-hidden">
+                      <p className="text-xs text-gray-400 font-bold mb-1">
+                        {question.type === 'A' ? '알맞은 사칙연산을 고르세요' : '알맞은 숫자를 고르세요'}
+                      </p>
+                      {question.type === 'A' ? (
+                        <h2 className="text-3xl font-extrabold text-gray-800 tracking-wider whitespace-nowrap">
+                          {question.text}
+                        </h2>
+                      ) : (
+                        <h2 className="text-xl sm:text-2xl font-extrabold text-gray-800 whitespace-nowrap tracking-tight flex justify-center items-center">
+                          <span>{question.aText}</span>
+                          <span className="text-blue-600 mx-1.5 sm:mx-2">{question.opText}</span>
+                          <span>{question.bText}</span>
+                          <span className="text-blue-600 ml-1">は？</span>
+                        </h2>
+                      )}
+                    </div>
+                    
+                    <div className="grid grid-cols-2 gap-3">
+                      {question.options.map((option, idx) => {
+                        let btnStyle = "bg-gray-50 text-gray-700 border-gray-200 hover:bg-orange-50 hover:border-orange-300";
+                        
+                        if (feedback) {
+                          if (option === question.answer) {
+                            btnStyle = "bg-green-100 text-green-700 border-green-500 shadow-[0_0_15px_rgba(34,197,94,0.4)] z-10";
+                          } else if (feedback === 'wrong') {
+                            btnStyle = "bg-red-50 text-red-400 border-red-200 opacity-50";
+                          } else {
+                            btnStyle = "opacity-50 border-gray-200";
+                          }
+                        }
+
+                        return (
+                          <button
+                            key={idx}
+                            onClick={() => handleAnswer(option)}
+                            disabled={feedback !== null}
+                            className={`p-4 rounded-xl border-2 text-xl font-bold transition-all ${btnStyle}`}
+                          >
+                            {option}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </div>
+                  
+                  {/* 정답/오답 팝업 (피드백) */}
+                  {feedback && (
+                    <div className="absolute inset-0 flex items-center justify-center z-50 pointer-events-none">
+                      <div className={`text-6xl font-black drop-shadow-[0_4px_4px_rgba(0,0,0,0.3)] animate-ping-short ${
+                        feedback === 'correct' ? 'text-green-500' : 'text-red-500'
+                      }`}>
+                        {feedback === 'correct' ? '⭕' : '❌'}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* 3. 결과 화면 */}
+              {gameState === 'result' && (
+                <div className="flex-1 w-full flex flex-col items-center justify-center p-6 space-y-6 animate-fade-in bg-white">
+                  <h2 className="text-4xl font-black text-orange-600 mb-4">
+                    {myTakoyaki > friendTakoyaki ? '🎉 나의 승리! 🎉' : 
+                     myTakoyaki < friendTakoyaki ? '😭 친구의 승리 😭' : '🤝 무승부! 🤝'}
+                  </h2>
+                  
+                  <div className="flex w-full justify-around items-end mb-8 border-b-2 border-gray-100 pb-8">
+                    <div className="flex flex-col items-center relative">
+                      {myTakoyaki > friendTakoyaki && (
+                        <div className="absolute -top-12 bg-white border-2 border-orange-400 text-orange-600 font-bold px-3 py-1 rounded-2xl text-sm whitespace-nowrap shadow-md z-10 animate-bounce">
+                          おいしい！(오이시이!)
+                          <div className="absolute -bottom-1.5 left-1/2 transform -translate-x-1/2 w-2.5 h-2.5 bg-white border-b-2 border-r-2 border-orange-400 rotate-45"></div>
+                        </div>
+                      )}
+                      <div className="text-5xl mb-2">😋</div>
+                      <span className="font-bold text-gray-600">나</span>
+                      <span className="text-3xl font-black text-orange-600">{myTakoyaki}개</span>
+                    </div>
+                    <div className="text-2xl font-bold text-gray-300 mb-8">VS</div>
+                    <div className="flex flex-col items-center">
+                      <div className="text-5xl mb-2">😯</div>
+                      <span className="font-bold text-gray-600">친구</span>
+                      <span className="text-3xl font-black text-blue-600">{friendTakoyaki}개</span>
+                    </div>
+                  </div>
+
+                  <div className="text-center text-gray-500 text-sm mb-4 bg-orange-50 p-4 rounded-xl w-full">
+                    <p className="font-bold text-gray-700 mb-2">사칙연산 복습하기</p>
+                    <p>➕ たす (타스) / ➖ ひく (히쿠)</p>
+                    <p>✖️ かける (카케루) / ➗ わる (와루)</p>
+                  </div>
+
+                  <button 
+                    onClick={startGame}
+                    className="w-full py-4 bg-orange-600 text-white rounded-2xl font-bold text-xl shadow-[0_6px_0_#9a3412] active:shadow-none active:translate-y-[6px] transition-all"
+                  >
+                    다시 한 판 하기
+                  </button>
+                </div>
+              )}
+              
+              {/* 애니메이션용 스타일 */}
+              <style dangerouslySetInnerHTML={{__html: `
+                @keyframes fadeIn {
+                  from { opacity: 0; transform: translateY(10px); }
+                  to { opacity: 1; transform: translateY(0); }
+                }
+                .animate-fade-in {
+                  animation: fadeIn 0.5s ease-out forwards;
+                }
+                @keyframes pingShort {
+                  0% { transform: scale(0.5); opacity: 1; }
+                  50% { transform: scale(1.5); opacity: 1; }
+                  100% { transform: scale(1); opacity: 0; }
+                }
+                .animate-ping-short {
+                  animation: pingShort 0.8s cubic-bezier(0, 0, 0.2, 1) forwards;
+                }
+              `}} />
+            </div>
+          );
+        }
+
+        // 리액트 앱 렌더링
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
